@@ -1,3 +1,4 @@
+use crate::app_update::{AppUpdateMessage, LatestRelease};
 use crate::device::Device;
 use crate::device_actor::{DeviceActor, DeviceUpdate, Reply};
 use crate::events::EventTriggers;
@@ -26,10 +27,10 @@ use anyhow::{Result, anyhow};
 use enum_map::EnumMap;
 use goxlr_audio::editor::probe_duration;
 use goxlr_ipc::{
-    Activation, ColourWay, DaemonCommand, DaemonConfig, DaemonStatus, DriverDetails, Files,
-    FirmwareSource, FirmwareStatus, GoXLRCommand, HardwareStatus, HttpSettings, Locale,
-    MixerStatus, NetworkAccess, PathTypes, Paths, ProfileTrashItem, SampleFile, SampleTrashItem,
-    SampleUsage, UpdateState, UsbProductInformation,
+    Activation, AppUpdate, AppUpdateState, ColourWay, DaemonCommand, DaemonConfig, DaemonStatus,
+    DriverDetails, Files, FirmwareSource, FirmwareStatus, GoXLRCommand, HardwareStatus,
+    HttpSettings, Locale, MixerStatus, NetworkAccess, PathTypes, Paths, ProfileTrashItem,
+    SampleFile, SampleTrashItem, SampleUsage, UpdateState, UsbProductInformation,
 };
 use goxlr_types::{DeviceType, FirmwareDetails, VersionNumber};
 use goxlr_usb::device::base::{FullGoXLRDevice, GoXLRDevice};
@@ -160,6 +161,17 @@ pub async fn spawn_usb_handler(
     let purge_sleep = sleep(TRASH_PURGE_INTERVAL);
     tokio::pin!(purge_sleep);
 
+    // GoXLR Desk's own updates: checked now, then once a day
+    let (app_update_tx, mut app_update_rx) = mpsc::channel::<AppUpdateMessage>(16);
+    tokio::spawn(crate::app_update::check(app_update_tx.clone()));
+    let app_update_sleep = sleep(crate::app_update::CHECK_INTERVAL);
+    tokio::pin!(app_update_sleep);
+    let mut app_update = AppUpdate {
+        supported: crate::app_update::supported(),
+        ..Default::default()
+    };
+    let mut latest_release: Option<LatestRelease> = None;
+
     // Get the Driver Type and Details..
     let (interface, version) = get_version();
     let mut driver_interface = DriverDetails { interface, version };
@@ -204,6 +216,7 @@ pub async fn spawn_usb_handler(
         &devices_firmware,
         files.clone(),
         &app_check,
+        &app_update,
     )
     .await;
 
@@ -404,6 +417,24 @@ pub async fn spawn_usb_handler(
                 });
                 purge_sleep.as_mut().reset(tokio::time::Instant::now() + TRASH_PURGE_INTERVAL);
             },
+            () = &mut app_update_sleep => {
+                tokio::spawn(crate::app_update::check(app_update_tx.clone()));
+                app_update_sleep.as_mut().reset(tokio::time::Instant::now() + crate::app_update::CHECK_INTERVAL);
+            },
+            Some(message) = app_update_rx.recv() => {
+                match message {
+                    AppUpdateMessage::Latest(latest) => {
+                        app_update.latest = Some(latest.release.clone());
+                        latest_release = Some(latest);
+                    }
+                    AppUpdateMessage::Progress(percent) => {
+                        app_update.state = AppUpdateState::Downloading(percent);
+                    }
+                    AppUpdateMessage::Installing => app_update.state = AppUpdateState::Installing,
+                    AppUpdateMessage::Failed(error) => app_update.state = AppUpdateState::Failed(error),
+                }
+                change_found = true;
+            },
             () = &mut app_sleep => {
                 if get_app_path(&mut app_check) {
                     change_found = true;
@@ -519,6 +550,27 @@ pub async fn spawn_usb_handler(
                                 // device specific!
                                 let _ = global_tx.send(EventTriggers::Stop(false)).await;
                                 let _ = sender.send(Ok(()));
+                            }
+                            DaemonCommand::CheckAppUpdate => {
+                                tokio::spawn(crate::app_update::check(app_update_tx.clone()));
+                                let _ = sender.send(Ok(()));
+                            }
+                            DaemonCommand::InstallAppUpdate => {
+                                let busy = matches!(
+                                    app_update.state,
+                                    AppUpdateState::Downloading(_) | AppUpdateState::Installing
+                                );
+                                let result = match &latest_release {
+                                    _ if busy => Err(anyhow!("An update is already being installed")),
+                                    Some(latest) if latest.installable() => {
+                                        app_update.state = AppUpdateState::Downloading(0);
+                                        change_found = true;
+                                        tokio::spawn(crate::app_update::install(latest.clone(), app_update_tx.clone()));
+                                        Ok(())
+                                    }
+                                    _ => Err(anyhow!("No update can be installed from the app")),
+                                };
+                                let _ = sender.send(result);
                             }
                             DaemonCommand::OpenUi => {
                                 let _ = global_tx.send(EventTriggers::OpenUi).await;
@@ -1043,6 +1095,7 @@ pub async fn spawn_usb_handler(
                 &devices_firmware,
                 files.clone(),
                 &app_check,
+                &app_update,
             )
             .await;
             publish_status(
@@ -1125,6 +1178,7 @@ async fn get_daemon_status(
     firmware_state: &HashMap<String, FirmwareUpdateState>,
     files: Files,
     app_check: &Option<String>,
+    app_update: &AppUpdate,
 ) -> DaemonStatus {
     let mut status = DaemonStatus {
         config: DaemonConfig {
@@ -1149,6 +1203,7 @@ async fn get_daemon_status(
             },
             platform: env::consts::OS.to_string(),
             handle_macos_aggregates: settings.get_macos_handle_aggregates().await,
+            app_update: app_update.clone(),
         },
         paths: Paths {
             profile_directory: settings.get_profile_directory().await,

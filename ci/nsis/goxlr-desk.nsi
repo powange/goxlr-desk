@@ -14,6 +14,7 @@ Unicode True
 !include "InstallOptions.nsh"
 !include "WinMessages.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "../../daemon/resources/goxlr-desk.ico"
@@ -59,6 +60,17 @@ Page custom IsUtilRunning
 Function runUtility
     ; We use explorer.exe here as a surrogate to de-elevate the util
     ExecShell "" explorer.exe "$INSTDIR\goxlr-launcher.exe"
+FunctionEnd
+
+; An update installed from GoXLR Desk runs this silently (/S) with /RESTART: it was closed for
+; the install, it's started again (the finish page, which does it otherwise, isn't shown).
+Function .onInstSuccess
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/RESTART" $R1
+    ${IfNot} ${Errors}
+        Call runUtility
+    ${EndIf}
 FunctionEnd
 
 ; Uninstaller pages
@@ -315,6 +327,8 @@ ENDSLEEP:
 Sleep 500
 
 END:
+; The app's window (goxlr-desk-ui.exe) is one of the files replaced: closed too
+nsExec::Exec "TaskKill /F /IM goxlr-desk-ui.exe"
 FunctionEnd
 !macroend
 
