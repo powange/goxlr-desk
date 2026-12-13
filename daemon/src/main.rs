@@ -39,6 +39,7 @@ use crate::settings::SettingsHandle;
 use crate::shutdown::Shutdown;
 use crate::tts::spawn_tts_service;
 
+mod app_update;
 mod audio;
 mod backup;
 mod cli;

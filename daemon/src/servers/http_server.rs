@@ -277,6 +277,10 @@ impl RequestSource {
                 DaemonRequest::RunFirmwareUpdate(_, Some(_), _) => {
                     return Some("A firmware file on disk can only be flashed from this computer");
                 }
+                // It runs an installer with administrator rights on this computer
+                DaemonRequest::Daemon(DaemonCommand::InstallAppUpdate) => {
+                    return Some("GoXLR Desk can only be updated from this computer");
+                }
                 // Restarting is what applies a network access change: it's managed here too
                 DaemonRequest::GetNetworkAccess
                 | DaemonRequest::Daemon(DaemonCommand::RegenerateNetworkToken)

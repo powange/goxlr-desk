@@ -184,6 +184,12 @@ pub enum DaemonCommand {
     EditSampleFile(String, SampleEdit, Option<String>),
 
     HandleMacOSAggregates(bool),
+
+    // Looks for a newer release of GoXLR Desk (also done at startup and once a day)
+    CheckAppUpdate,
+    // Downloads the newest release's installer, checks it and runs it: it closes GoXLR Desk,
+    // installs the update and starts it again (Windows only)
+    InstallAppUpdate,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

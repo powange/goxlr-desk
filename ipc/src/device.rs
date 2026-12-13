@@ -41,6 +41,39 @@ pub struct DaemonConfig {
     pub open_ui_on_launch: bool,
     pub platform: String,
     pub handle_macos_aggregates: bool,
+    #[serde(default)]
+    pub app_update: AppUpdate,
+}
+
+/// GoXLR Desk's own updates
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AppUpdate {
+    /// The newest published release, once it's been checked
+    pub latest: Option<AppRelease>,
+    /// Whether this install can update itself (the Windows installer)
+    pub supported: bool,
+    pub state: AppUpdateState,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppRelease {
+    /// Without the 'v' of the tag, '1.0.2'
+    pub version: String,
+    /// Its page on GitHub (the changes)
+    pub page: String,
+    /// Newer than the running version
+    pub newer: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub enum AppUpdateState {
+    #[default]
+    Idle,
+    /// Downloading the installer (percent)
+    Downloading(u8),
+    /// The installer is running: GoXLR Desk is about to close
+    Installing,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

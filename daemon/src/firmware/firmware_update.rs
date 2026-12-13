@@ -587,7 +587,7 @@ pub fn remove_downloaded_firmware(path: &std::path::Path) {
 
 /// A new folder only this user can use, for the downloaded firmware: the shared temporary
 /// folder would let another user swap the file between its check and the flash.
-fn private_download_dir() -> Result<PathBuf> {
+pub(crate) fn private_download_dir() -> Result<PathBuf> {
     let base = std::env::temp_dir();
     for attempt in 0..100 {
         let stamp = std::time::SystemTime::now()
@@ -741,7 +741,7 @@ pub enum FirmwareMessages {
 }
 
 /// The SHA-256 of a file, in lower case hexadecimal.
-fn sha256_of(path: &std::path::Path) -> Result<String> {
+pub(crate) fn sha256_of(path: &std::path::Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     let mut file = File::open(path)?;
