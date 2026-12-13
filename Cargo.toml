@@ -16,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 # Edition 2024 with let-chains needs Rust 1.88 or newer.
 rust-version = "1.88"

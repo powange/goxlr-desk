@@ -851,7 +851,11 @@ async fn get_sample(
     // Streamed from the disk, with Range requests (seeking in a long sample). A sample can be
     // edited in place: the browser must check it's unchanged (cheap, with the ETag) before
     // playing a copy it kept, or it plays the audio from before the edit.
-    match actix_files::NamedFile::open_async(&path).await {
+    let open_path = path.clone();
+    let opened = web::block(move || actix_files::NamedFile::open(open_path))
+        .await
+        .unwrap_or_else(|error| Err(std::io::Error::other(error.to_string())));
+    match opened {
         Ok(file) => {
             let mut response = file
                 .set_content_type(MimeGuess::from_path(&path).first_or_octet_stream())

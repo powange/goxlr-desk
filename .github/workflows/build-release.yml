@@ -75,7 +75,9 @@ jobs:
       - name: "Install Rust"
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: stable
+          # 1.100's new build folder layout breaks tolk-sys's build script (it copies its DLLs
+          # three folders up from OUT_DIR): stay on 1.99 until it's fixed
+          toolchain: "1.99.0"
 
       - name: "Loading Cache"
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
