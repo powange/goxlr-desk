@@ -12,4 +12,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: part of zbus (D-Bus on Linux)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: part of zbus (D-Bus on Linux)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: part of zbus (D-Bus on Linux)" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono: log timestamps and file-rotate, no maintained drop-in yet" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime: build-time only, env_logger 0.8 via bindgen 0.58 for the macOS xpc-connection-sys" },
 ]

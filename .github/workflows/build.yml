@@ -82,7 +82,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: stable
+          # 1.100's new build folder layout breaks tolk-sys's build script (it copies its DLLs
+          # three folders up from OUT_DIR): stay on 1.99 until it's fixed
+          toolchain: "1.99.0"
           components: clippy
 
       - name: Preparing Cache..
