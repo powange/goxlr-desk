@@ -133,6 +133,8 @@ impl SettingsHandle {
                 show_tray_icon: Some(true),
                 selected_locale: None,
                 tts_enabled: Some(false),
+                speech_naming: None,
+                speech_naming_language: None,
                 allow_network_access: Some(false),
                 network_token: None,
                 macos_handle_aggregates: None,
@@ -331,6 +333,31 @@ impl SettingsHandle {
     pub async fn set_tts_enabled(&self, enabled: bool) {
         let mut settings = self.settings.write().await;
         settings.tts_enabled = Some(enabled);
+    }
+
+    pub async fn get_speech_naming(&self) -> bool {
+        let settings = self.settings.read().await;
+        settings.speech_naming.unwrap_or(false)
+    }
+
+    pub async fn set_speech_naming(&self, enabled: bool) {
+        let mut settings = self.settings.write().await;
+        settings.speech_naming = Some(enabled);
+    }
+
+    pub async fn get_speech_naming_language(&self) -> Option<String> {
+        let settings = self.settings.read().await;
+        settings.speech_naming_language.clone()
+    }
+
+    pub async fn set_speech_naming_language(&self, language: Option<String>) {
+        let mut settings = self.settings.write().await;
+        settings.speech_naming_language = language;
+    }
+
+    /// Where the speech recognition engine and its model are downloaded
+    pub fn get_speech_engine_directory(&self) -> PathBuf {
+        self.data_dir.join("speech")
     }
 
     pub async fn get_allow_network_access(&self) -> bool {
@@ -906,6 +933,10 @@ pub struct Settings {
     show_tray_icon: Option<bool>,
     selected_locale: Option<String>,
     tts_enabled: Option<bool>,
+    // Recordings named after what's said in them (speech recognition, Whisper)
+    speech_naming: Option<bool>,
+    // The language spoken, None to detect it
+    speech_naming_language: Option<String>,
     allow_network_access: Option<bool>,
     // Needed by other machines on the network to use the interface (see network_token())
     network_token: Option<String>,

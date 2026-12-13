@@ -190,6 +190,12 @@ pub enum DaemonCommand {
     // Downloads the newest release's installer, checks it and runs it: it closes GoXLR Desk,
     // installs the update and starts it again (Windows only)
     InstallAppUpdate,
+
+    // Names new recordings after what's said in them. Turning it on downloads the speech
+    // recognition engine (Whisper) and its model the first time.
+    SetSpeechNaming(bool),
+    // The language spoken in recordings ('fr', 'en'..), None to detect it
+    SetSpeechNamingLanguage(Option<String>),
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

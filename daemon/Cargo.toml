@@ -101,6 +101,9 @@ ksni = "0.3.3"
 rust-ini = "0.21.0"
 shell-words = "1.1.0"
 zbus = "5.11.0"
+# The speech recognition engine is a .tar.gz on Linux
+tar = "0.4"
+flate2 = "1.1"
 
 # Under Windows and MacOS, we use tao's tray feature
 [target.'cfg(target_os = "windows")'.dependencies]

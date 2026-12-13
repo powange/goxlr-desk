@@ -1586,8 +1586,15 @@ impl Device {
             && audio.sample_recording(sample_bank, button)
             && let Some((file_name, gain)) = audio.stop_record(sample_bank, button)?
         {
-            let track = self.profile.add_sample_file(sample_bank, button, file_name);
+            let track = self
+                .profile
+                .add_sample_file(sample_bank, button, file_name.clone());
             track.normalized_gain = gain;
+            // Named after what's said in it, when that's turned on
+            let _ = self
+                .global_events
+                .send(EventTriggers::SampleRecorded(file_name))
+                .await;
         }
         // In all cases, we should stop the colour flashing.
         self.profile.set_sample_button_blink(button, false);

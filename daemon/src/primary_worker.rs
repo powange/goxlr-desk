@@ -4,7 +4,7 @@ use crate::device_actor::{DeviceActor, DeviceUpdate, Reply};
 use crate::events::EventTriggers;
 use crate::files::{
     RenamedSample, create_sample_folder, duplicate_sample, edit_sample_file, extract_defaults,
-    move_sample_path, sample_names_at,
+    free_sample_name, move_sample_path, sample_names_at,
 };
 use crate::firmware::firmware_update::{
     FirmwareMessages, FirmwareRequest, FirmwareUpdateDevice, FirmwareUpdateSettings,
@@ -20,6 +20,7 @@ use crate::profile_trash::{
 use crate::sample_trash::{
     TrashedTrack, empty_trash, list_trash, purge_trash, restore_trash_item, trash_sample_path,
 };
+use crate::speech_naming::SpeechMessage;
 use crate::{
     FIRMWARE_PATHS, FileManager, PatchEvent, SYSTEM_LOCALE, SettingsHandle, Shutdown, VERSION,
 };
@@ -30,7 +31,8 @@ use goxlr_ipc::{
     Activation, AppUpdate, AppUpdateState, ColourWay, DaemonCommand, DaemonConfig, DaemonStatus,
     DriverDetails, Files, FirmwareSource, FirmwareStatus, GoXLRCommand, HardwareStatus,
     HttpSettings, Locale, MixerStatus, NetworkAccess, PathTypes, Paths, ProfileTrashItem,
-    SampleFile, SampleTrashItem, SampleUsage, UpdateState, UsbProductInformation,
+    SampleFile, SampleTrashItem, SampleUsage, SpeechEngineState, SpeechNaming, UpdateState,
+    UsbProductInformation,
 };
 use goxlr_types::{DeviceType, FirmwareDetails, VersionNumber};
 use goxlr_usb::device::base::{FullGoXLRDevice, GoXLRDevice};
@@ -97,6 +99,8 @@ pub enum DeviceStateChange {
     Wake(oneshot::Sender<()>),
     // A command for the first device (from the tray menu)
     Command(GoXLRCommand),
+    // A recording was saved in the Recorded folder (its file name)
+    SampleRecorded(String),
 }
 
 #[derive(Clone)]
@@ -172,6 +176,26 @@ pub async fn spawn_usb_handler(
     };
     let mut latest_release: Option<LatestRelease> = None;
 
+    // Recordings named after what's said in them: the engine is downloaded when it's turned on
+    // (or at startup, if it's on and a download didn't finish)
+    let speech_dir = settings.get_speech_engine_directory();
+    let (speech_tx, mut speech_rx) = mpsc::channel::<SpeechMessage>(16);
+    let mut speech_engine = if crate::speech_naming::is_installed(&speech_dir) {
+        SpeechEngineState::Ready
+    } else {
+        SpeechEngineState::NotInstalled
+    };
+    if settings.get_speech_naming().await
+        && speech_engine == SpeechEngineState::NotInstalled
+        && crate::speech_naming::supported()
+    {
+        speech_engine = SpeechEngineState::Downloading(0);
+        tokio::spawn(crate::speech_naming::install(
+            speech_dir.clone(),
+            speech_tx.clone(),
+        ));
+    }
+
     // Get the Driver Type and Details..
     let (interface, version) = get_version();
     let mut driver_interface = DriverDetails { interface, version };
@@ -217,6 +241,7 @@ pub async fn spawn_usb_handler(
         files.clone(),
         &app_check,
         &app_update,
+        &speech_engine,
     )
     .await;
 
@@ -421,6 +446,14 @@ pub async fn spawn_usb_handler(
                 tokio::spawn(crate::app_update::check(app_update_tx.clone()));
                 app_update_sleep.as_mut().reset(tokio::time::Instant::now() + crate::app_update::CHECK_INTERVAL);
             },
+            Some(message) = speech_rx.recv() => {
+                speech_engine = match message {
+                    SpeechMessage::Progress(percent) => SpeechEngineState::Downloading(percent),
+                    SpeechMessage::Ready => SpeechEngineState::Ready,
+                    SpeechMessage::Failed(error) => SpeechEngineState::Failed(error),
+                };
+                change_found = true;
+            },
             Some(message) = app_update_rx.recv() => {
                 match message {
                     AppUpdateMessage::Latest(latest) => {
@@ -513,6 +546,24 @@ pub async fn spawn_usb_handler(
                             }));
                         }
                     }
+                    DeviceStateChange::SampleRecorded(name) => {
+                        let language = settings.get_speech_naming_language().await;
+                        if settings.get_speech_naming().await && speech_engine == SpeechEngineState::Ready {
+                            let base = settings.get_samples_directory().await;
+                            let profiles = settings.get_profile_directory().await;
+                            let backups = settings.get_backup_directory().await;
+                            let dir = speech_dir.clone();
+                            let (reply, _) = oneshot::channel();
+                            sample_jobs_running += 1;
+                            spawn_sample_job(sample_job_tx.clone(), None, reply, move || {
+                                let renamed = name_recording(&base, &dir, &name, language.as_deref())?;
+                                if let Some(renamed) = &renamed {
+                                    rename_in_saved_profiles(&profiles, &backups, renamed);
+                                }
+                                Ok(SampleJobOutput { renamed, ..Default::default() })
+                            });
+                        }
+                    }
                     DeviceStateChange::Wake(sender) => {
                         debug!("Received Wake Notification");
                         for device in devices.values() {
@@ -549,6 +600,27 @@ pub async fn spawn_usb_handler(
                                 // These should probably be moved upstream somewhere, they're not
                                 // device specific!
                                 let _ = global_tx.send(EventTriggers::Stop(false)).await;
+                                let _ = sender.send(Ok(()));
+                            }
+                            DaemonCommand::SetSpeechNaming(enabled) => {
+                                settings.set_speech_naming(enabled).await;
+                                settings.save().await;
+                                let idle = matches!(
+                                    speech_engine,
+                                    SpeechEngineState::NotInstalled | SpeechEngineState::Failed(_)
+                                );
+                                if enabled && idle && crate::speech_naming::supported() {
+                                    speech_engine = SpeechEngineState::Downloading(0);
+                                    tokio::spawn(crate::speech_naming::install(speech_dir.clone(), speech_tx.clone()));
+                                }
+                                change_found = true;
+                                let _ = sender.send(Ok(()));
+                            }
+                            DaemonCommand::SetSpeechNamingLanguage(language) => {
+                                let language = language.map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty() && l != "auto");
+                                settings.set_speech_naming_language(language).await;
+                                settings.save().await;
+                                change_found = true;
                                 let _ = sender.send(Ok(()));
                             }
                             DaemonCommand::CheckAppUpdate => {
@@ -1096,6 +1168,7 @@ pub async fn spawn_usb_handler(
                 files.clone(),
                 &app_check,
                 &app_update,
+                &speech_engine,
             )
             .await;
             publish_status(
@@ -1179,6 +1252,7 @@ async fn get_daemon_status(
     files: Files,
     app_check: &Option<String>,
     app_update: &AppUpdate,
+    speech_engine: &SpeechEngineState,
 ) -> DaemonStatus {
     let mut status = DaemonStatus {
         config: DaemonConfig {
@@ -1204,6 +1278,12 @@ async fn get_daemon_status(
             platform: env::consts::OS.to_string(),
             handle_macos_aggregates: settings.get_macos_handle_aggregates().await,
             app_update: app_update.clone(),
+            speech_naming: SpeechNaming {
+                enabled: settings.get_speech_naming().await,
+                language: settings.get_speech_naming_language().await,
+                supported: crate::speech_naming::supported(),
+                engine: speech_engine.clone(),
+            },
         },
         paths: Paths {
             profile_directory: settings.get_profile_directory().await,
@@ -1336,6 +1416,32 @@ fn validate_samplers(devices: &HashMap<String, DeviceActor>) {
 }
 
 /// Points the saved profiles at a renamed sample file (slow: every profile is read).
+/// Renames a new recording after what's said in it, when something was understood
+fn name_recording(
+    base: &Path,
+    speech_dir: &Path,
+    name: &str,
+    language: Option<&str>,
+) -> Result<Option<RenamedSample>> {
+    let folder = crate::sample_trash::RECORDED_FOLDER;
+    let path = base.join(folder).join(name);
+    let Some(text) = crate::speech_naming::transcribe(speech_dir, &path, language)? else {
+        info!("Nothing understood in {name}, keeping its name");
+        return Ok(None);
+    };
+    let Some(stem) = crate::speech_naming::name_from_transcript(&text) else {
+        info!("No usable name in what was said in {name} ({text:?}), keeping its name");
+        return Ok(None);
+    };
+    let new_name = free_sample_name(base, &format!("{stem}.wav"));
+    info!("Recording {name} renamed {new_name} (said: {text:?})");
+    move_sample_path(
+        base,
+        &format!("{folder}/{name}"),
+        &format!("{folder}/{new_name}"),
+    )
+}
+
 fn rename_in_saved_profiles(profiles: &Path, backups: &Path, renamed: &RenamedSample) {
     let changed =
         rename_sample_in_saved_profiles(profiles, backups, &renamed.old_name, &renamed.new_name);
