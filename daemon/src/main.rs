@@ -59,6 +59,7 @@ mod sample_trash;
 mod servers;
 mod settings;
 mod shutdown;
+mod speech_naming;
 mod tray;
 mod tts;
 mod utility_import;

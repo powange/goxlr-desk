@@ -43,6 +43,29 @@ pub struct DaemonConfig {
     pub handle_macos_aggregates: bool,
     #[serde(default)]
     pub app_update: AppUpdate,
+    #[serde(default)]
+    pub speech_naming: SpeechNaming,
+}
+
+/// Recordings named after what's said in them
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SpeechNaming {
+    pub enabled: bool,
+    /// None: detected
+    pub language: Option<String>,
+    /// Whether the engine exists for this platform (Windows and Linux, x64 and ARM)
+    pub supported: bool,
+    pub engine: SpeechEngineState,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub enum SpeechEngineState {
+    #[default]
+    NotInstalled,
+    /// Downloading the engine and its model (percent)
+    Downloading(u8),
+    Ready,
+    Failed(String),
 }
 
 /// GoXLR Desk's own updates

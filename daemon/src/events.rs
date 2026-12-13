@@ -27,6 +27,8 @@ pub enum EventTriggers {
     DevicesStopped,
     // A command from the tray menu, for the first device
     TrayCommand(GoXLRCommand),
+    // A sample recording was saved (its file name, in the Recorded folder)
+    SampleRecorded(String),
 }
 
 #[derive(Clone)]
@@ -115,6 +117,9 @@ pub async fn spawn_event_handler(
                     }
                     EventTriggers::TrayCommand(command) => {
                         let _ = device_state_tx.send(DeviceStateChange::Command(command)).await;
+                    }
+                    EventTriggers::SampleRecorded(name) => {
+                        let _ = device_state_tx.send(DeviceStateChange::SampleRecorded(name)).await;
                     }
                     EventTriggers::Lock => {
                         debug!("Received Screen Lock Event..");
